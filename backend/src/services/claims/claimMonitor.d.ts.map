@@ -1,0 +1,1 @@
+{"version":3,"file":"claimMonitor.d.ts","sourceRoot":"","sources":["claimMonitor.ts"],"names":[],"mappings":"AAEA,qBAAa,YAAY;IACvB,OAAO,CAAC,iBAAiB,CAAoB;IAC7C,OAAO,CAAC,UAAU,CAA+B;IACjD,OAAO,CAAC,UAAU,CAAS;gBAEf,UAAU,GAAE,MAAuB;IAK/C,KAAK;IAiBL,IAAI;CAOL"}
