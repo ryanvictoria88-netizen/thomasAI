@@ -3,9 +3,11 @@ import type { TrainStatus } from '../rail/darwinService.js';
 import { DatabaseService } from '../databaseService.js';
 import { randomUUID } from 'node:crypto';
 import { WhatsAppService } from '../whatsappService.js';
+import { UserAccountService } from '../userAccountService.js';
+import { KarmaService } from '../karmaService.js';
 
 export interface TOCThreshold {
-  name: string;
+
   thresholdMinutes: number;
 }
 
@@ -43,10 +45,12 @@ const TOC_THRESHOLDS: Record<string, number> = {
 export class DelayRepayService {
   private darwinService: DarwinService;
   private whatsappService: WhatsAppService;
+  private karmaService: KarmaService;
 
   constructor() {
     this.darwinService = new DarwinService();
     this.whatsappService = new WhatsAppService();
+    this.karmaService = new KarmaService();
   }
 
   /**
@@ -88,10 +92,15 @@ export class DelayRepayService {
     if (etd === 'On time') return 0;
     if (etd === 'Delayed' || etd === 'Cancelled') return 60; // Assume 60 for generic delayed/cancelled if no time
 
-    const [stdH, stdM] = std.split(':').map(Number);
-    const [etdH, etdM] = etd.split(':').map(Number);
+    const stdParts = std.split(':').map(Number);
+    const etdParts = etd.split(':').map(Number);
+    
+    const stdH = stdParts[0] ?? 0;
+    const stdM = stdParts[1] ?? 0;
+    const etdH = etdParts[0];
+    const etdM = etdParts[1];
 
-    if (isNaN(etdH) || isNaN(etdM)) return 0;
+    if (etdH === undefined || etdM === undefined || isNaN(etdH) || isNaN(etdM)) return 0;
 
     let diff = (etdH * 60 + etdM) - (stdH * 60 + stdM);
     if (diff < 0) diff += 1440; // Handle midnight wrap
@@ -103,21 +112,30 @@ export class DelayRepayService {
     const existing = await DatabaseService.query(`SELECT id FROM claims WHERE booking_id = '${booking.id}'`);
     if (existing.length > 0) return;
 
-    const id = randomUUID() || Math.random().toString(36).substring(2);
+    const id = randomUUID();
     
     // Tiered Logic
-    const isPlus = booking.tier?.toLowerCase() === 'plus';
+    const userAccountService = new UserAccountService();
+    const isPlus = await userAccountService.isPlusUser(booking.user_id);
     const status = isPlus ? 'ELIGIBLE_FOR_CLAIM' : 'AWAITING_USER_APPROVAL';
     
     await DatabaseService.execute(
       `INSERT INTO claims (id, booking_id, status) VALUES ('${id}', '${booking.id}', '${status}')`
     );
+
+    // Record Karma Activity
+    await this.karmaService.recordActivity(booking.user_id, 'delay_detected', {
+      toc: booking.toc_name || 'Train Operator'
+    });
     
     if (isPlus) {
       console.log(`Created auto-submission claim for Plus user ${booking.user_id}: ${delayMinutes} mins delay`);
+      const isLifetime = await userAccountService.isLifetimePioneer(booking.user_id);
+      const feeMsg = isLifetime ? " (0% success fee for life! 🎖️)" : "";
+
       await this.whatsappService.sendMessage(
         booking.user_id, // Using user_id as phone for mock bridge
-        `Good news! Your train from *${booking.origin}* to *${booking.destination}* was delayed by ${delayMinutes} mins. As a Thomas AI Plus member, I've already started filing your Delay Repay claim automatically! 🚀`
+        `Good news! Your train from *${booking.origin}* to *${booking.destination}* was delayed by ${delayMinutes} mins. As a Thomas AI Plus member${feeMsg}, I've already started filing your Delay Repay claim automatically! 🚀`
       );
     } else {
       console.log(`Created approval-pending claim for Free user ${booking.user_id}: ${delayMinutes} mins delay`);
