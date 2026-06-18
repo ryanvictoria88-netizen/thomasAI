@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import axios from 'axios';
 import { DatabaseService } from '../services/databaseService.js';
+import { UserAccountService } from '../services/userAccountService.js';
+import { DiscordService } from '../services/discordService.js';
 
 const router = Router();
 
@@ -15,6 +17,25 @@ router.post('/webhook', async (req, res) => {
   const { Body, From, MessageSid, NumMedia } = req.body;
 
   console.log(`Received WhatsApp message from ${From}: ${Body} (${NumMedia} media files)`);
+
+  const userAccountService = new UserAccountService();
+  let user = await userAccountService.getUser(From);
+
+  // Auto-register user if they don't exist
+  if (!user) {
+    console.log(`New user detected: ${From}. Checking waitlist...`);
+    // Try to find them in the waitlist by phone (if we had email, we'd check that, but From is phone)
+    // For now, let's assume we just create a new user.
+    // If they were on the waitlist, we might need a way to link phone to email.
+    // In a real system, the waitlist might have been emailed a link with a token.
+    
+    await userAccountService.createUser({
+      id: From,
+      name: 'Thomas AI User', // Placeholder
+      email: `${From}@whatsapp.com` // Placeholder
+    });
+    user = await userAccountService.getUser(From);
+  }
 
   // Handle incoming media (future ticket scanning)
   if (parseInt(NumMedia) > 0) {
@@ -48,6 +69,45 @@ router.post('/webhook', async (req, res) => {
       }
     } catch (err) {
       console.error('Error handling YES approval:', err);
+    }
+  }
+
+  // Handle Pioneer Code
+  const bodyUpper = Body?.trim().toUpperCase();
+  const pioneerCodes = ['THOMAS100', 'BETA_PIONEER', 'REENGAGE2026', 'SORRY2026'];
+  
+  if (pioneerCodes.includes(bodyUpper)) {
+    try {
+      const userAccountService = new UserAccountService();
+      const user = await userAccountService.getUser(From);
+      
+      if (user) {
+        await userAccountService.setPioneerCode(From, bodyUpper);
+        const token = DiscordService.generateLinkToken();
+        await userAccountService.updateDiscordLinkingToken(From, token);
+        
+        const isLifetime = bodyUpper === 'SORRY2026' || bodyUpper === 'THOMAS100'; // THOMAS100 upgraded to lifetime as per lead
+        const rewardMsg = isLifetime 
+          ? "You've been granted **Lifetime Beta Pioneer** status (0% fees forever)!" 
+          : "You've been granted 1 month of Thomas AI Plus.";
+
+        res.type('text/xml');
+        return res.send(`<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+    <Message>
+        <Body>🎖️ Pioneer code accepted! ${rewardMsg} 
+
+To join our private Discord and claim your Beta Pioneer badge, join here: https://discord.gg/thomasai
+
+Once you join, type this command in any channel:
+/link ${token}
+
+Welcome to the inner circle! 🚆✨</Body>
+    </Message>
+</Response>`.trim());
+      }
+    } catch (err) {
+      console.error('Error handling pioneer code:', err);
     }
   }
 

@@ -10,6 +10,9 @@ export interface JourneyOption {
   price: number;
   isSplitTicket: boolean;
   savings?: number;
+  totalStandardPrice?: number;
+  splits?: string[];
+  reassuranceMsg?: string;
 }
 
 export class TicketingService {
@@ -40,15 +43,37 @@ export class TicketingService {
     }
 
     try {
-      // Placeholder for actual API call based on documentation
-      // In a real scenario, this would follow TrainSplit's specific request/response schema
+      // In a real scenario, this would follow TrainSplit's specific request/response schema.
+      // 1. Map NLP query to TrainSplit API request
+      // 2. Execute call
+      // 3. Process results, calculating savings and applying Reassurance Logic (Condition 19 check)
+      
       const response = await axios.get(`${this.baseUrl}/search`, {
         params: {
-          ...params,
+          origin: params.fromStation,
+          destination: params.toStation,
+          time: params.outboundDateTime,
+          isArriveBy: params.isArriveBy,
+          passengers: params.passengers,
           apiKey: this.apiKey
         }
       });
-      return response.data;
+
+      // Mapping logic placeholder
+      return response.data.map((j: any) => ({
+        id: j.id,
+        origin: j.origin,
+        destination: j.destination,
+        departureTime: j.departureTime,
+        arrivalTime: j.arrivalTime,
+        price: j.price,
+        isSplitTicket: j.isSplit,
+        savings: j.savings,
+        totalStandardPrice: j.standardPrice,
+        splits: j.splitDetails,
+        reassuranceMsg: j.isSameTrain ? "Stay on the same train the whole time! 🛋️" : "Quick change required at the split station."
+      }));
+
     } catch (error) {
       console.error("TrainSplit API error:", error);
       return this.getMockFares(params);
@@ -57,11 +82,11 @@ export class TicketingService {
 
   private getMockFares(params: { fromStation: string; toStation: string; outboundDateTime: string }): JourneyOption[] {
     const now = new Date();
-    // Use an hour ago so it's in the [now-2h, now+30m] window
+    // Use an hour ago so it's in the [now-2h, now+30m] window for prototypes
     const baseTime = new Date(now.getTime() - 45 * 60 * 1000);
     const dateStr = baseTime.toISOString().split('T')[0];
     const hour = baseTime.getUTCHours().toString().padStart(2, '0');
-    
+
     return [
       {
         id: "journey-1",
@@ -80,7 +105,10 @@ export class TicketingService {
         arrivalTime: `${dateStr}T${hour}:50:00Z`,
         price: 32.20,
         isSplitTicket: true,
-        savings: 13.30
+        savings: 13.30,
+        totalStandardPrice: 45.50,
+        splits: [`${params.fromStation} to York`, `York to ${params.toStation}`],
+        reassuranceMsg: "Good news: You stay on the same train the whole time. 🛋️"
       }
     ];
   }
